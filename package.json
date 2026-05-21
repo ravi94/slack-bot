@@ -1,0 +1,26 @@
+{
+  "name": "slack-ai-thread-bot",
+  "version": "1.0.0",
+  "description": "AI-powered Slack bot with thread-based conversation context",
+  "main": "src/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node src/index.js",
+    "start": "node src/index.js"
+  },
+  "keywords": [
+    "slack",
+    "bot",
+    "ai",
+    "openai",
+    "bolt",
+    "sqlite"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "@slack/bolt": "^4.5.0",
+    "better-sqlite3": "^12.4.1",
+    "dotenv": "^17.2.3",
+    "openai": "^6.8.1"
+  }
+}
