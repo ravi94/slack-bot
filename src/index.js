@@ -40,7 +40,7 @@ const app = new App({
 
 initDb();
 
-async function handleConversationTurn({ event, say, threadTs }) {
+async function handleConversationTurn({ event, say, threadTs, logger }) {
   const channelId = event.channel;
   const userId = event.user;
 
@@ -78,7 +78,14 @@ async function handleConversationTurn({ event, say, threadTs }) {
   const historyRows = listMessages(conversation.id);
   const modelHistory = toModelMessages(historyRows);
 
-  const assistantText = await generateReply(modelHistory);
+  const assistantReply = await generateReply(modelHistory);
+  const assistantText =
+    typeof assistantReply === "string" ? assistantReply : assistantReply.text;
+
+  if (logger && assistantReply && typeof assistantReply === "object") {
+    logger.info("assistant reply generated", assistantReply.metadata || {});
+  }
+
   appendMessage(conversation.id, null, "assistant", assistantText, null);
 
   await say({ thread_ts: threadTs, text: assistantText });
@@ -88,9 +95,13 @@ app.event("app_mention", async ({ event, say, logger }) => {
   try {
     if (event.bot_id || event.subtype) return;
     const threadTs = event.thread_ts || event.ts;
-    await handleConversationTurn({ event, say, threadTs });
+    await handleConversationTurn({ event, say, threadTs, logger });
   } catch (error) {
-    logger.error(error);
+    logger.error("app_mention handler failed", {
+      message: error?.message,
+      code: error?.code,
+      stack: error?.stack,
+    });
     await say({
       thread_ts: event.thread_ts || event.ts,
       text: "I hit an error while processing that. Please try again.",
@@ -108,9 +119,13 @@ app.message(async ({ message, say, logger }) => {
     const conversation = getConversation(event.channel, event.thread_ts);
     if (!conversation) return;
 
-    await handleConversationTurn({ event, say, threadTs: event.thread_ts });
+    await handleConversationTurn({ event, say, threadTs: event.thread_ts, logger });
   } catch (error) {
-    logger.error(error);
+    logger.error("thread message handler failed", {
+      message: error?.message,
+      code: error?.code,
+      stack: error?.stack,
+    });
     await say({
       thread_ts: message.thread_ts,
       text: "I hit an error while processing this thread reply.",
