@@ -14,6 +14,11 @@ const SYSTEM_INSTRUCTIONS = [
   "When tool results are large, summarize the important information for Slack.",
 ].join(" ");
 
+/**
+ * Generates an assistant reply from conversation history, including optional tool rounds.
+ * @param {Array<{role: string, content: string}>} history - Prior conversation messages.
+ * @returns {Promise<{text: string, metadata: Object}>} Final assistant text and execution metadata.
+ */
 async function generateReply(history) {
   const tools = await listModelTools();
   const metadata = {
@@ -35,6 +40,7 @@ async function generateReply(history) {
     metadata.responseId = response.id || null;
 
     for (let round = 0; round <= maxToolRounds; round += 1) {
+      // Step 1: Collect tool calls requested by the model in this round.
       const toolCalls = extractFunctionCalls(response);
 
       if (toolCalls.length === 0) {
@@ -52,6 +58,7 @@ async function generateReply(history) {
 
       const toolOutputs = [];
 
+      // Step 2: Execute each requested tool and package outputs for the next model turn.
       for (const toolCall of toolCalls) {
         const parsedArguments = parseToolArguments(toolCall);
         const toolResult = await executeModelToolCall({
@@ -92,6 +99,11 @@ async function generateReply(history) {
   }
 }
 
+/**
+ * Converts internal chat history into OpenAI Responses API input format.
+ * @param {Array<{role: string, content: string}>} history - Internal message history.
+ * @returns {Array<{type: string, role: string, content: string}>} API-formatted messages.
+ */
 function toResponseInput(history) {
   return history.map((message) => ({
     type: "message",
@@ -100,10 +112,21 @@ function toResponseInput(history) {
   }));
 }
 
+/**
+ * Extracts function call items from a model response.
+ * @param {Object} response - Responses API output payload.
+ * @returns {Array<Object>} Function call items emitted by the model.
+ */
 function extractFunctionCalls(response) {
   return (response.output || []).filter((item) => item.type === "function_call");
 }
 
+/**
+ * Parses a tool call argument JSON string into an object.
+ * @param {Object} toolCall - Tool call payload from the model.
+ * @returns {Object} Parsed argument object.
+ * @throws {Error} Throws when the argument payload is invalid JSON.
+ */
 function parseToolArguments(toolCall) {
   if (!toolCall.arguments) {
     return {};
@@ -118,6 +141,11 @@ function parseToolArguments(toolCall) {
   }
 }
 
+/**
+ * Serializes tool output into a string accepted by the Responses API.
+ * @param {*} toolResult - Raw tool execution result.
+ * @returns {string} Serialized tool output.
+ */
 function serializeToolResult(toolResult) {
   if (typeof toolResult === "string") {
     return toolResult;
@@ -126,6 +154,11 @@ function serializeToolResult(toolResult) {
   return JSON.stringify(toolResult);
 }
 
+/**
+ * Extracts final assistant text from a Responses API payload.
+ * @param {Object} response - Responses API output payload.
+ * @returns {string} Human-readable assistant response text.
+ */
 function getFinalText(response) {
   const outputText = response.output_text?.trim();
   if (outputText) {

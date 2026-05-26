@@ -1,6 +1,6 @@
 # Slack AI Thread Bot
 
-Slack bot built with Node.js, Slack Bolt, OpenAI, and SQLite. It starts a conversation when the bot is mentioned in a channel, keeps the full context inside that Slack thread, and lets users explicitly end the conversation with `end` or `bye`.
+Slack bot built with Node.js, Slack Bolt, OpenAI, SQLite, and a locally hosted ClickHouse MCP server. It starts a conversation when the bot is mentioned in a channel, keeps the full context inside that Slack thread, and lets users explicitly end the conversation with `end` or `bye`.
 
 ## What It Does
 - Starts a new AI conversation from a top-level `@bot` mention.
@@ -9,6 +9,7 @@ Slack bot built with Node.js, Slack Bolt, OpenAI, and SQLite. It starts a conver
 - Persists conversations and messages in SQLite so context survives restarts.
 - Ignores bot-generated events to avoid reply loops.
 - Blocks further continuation after a thread has been ended.
+- Starts the official ClickHouse MCP server locally over `stdio` and exposes only safe read-oriented tools to the model.
 
 ## How Conversation Flow Works
 1. A user mentions the bot in a channel message.
@@ -27,6 +28,7 @@ Conversation isolation is based on:
 - `@slack/bolt`
 - OpenAI Node SDK
 - `better-sqlite3`
+- `@modelcontextprotocol/client`
 - `dotenv`
 
 ## Project Structure
@@ -38,9 +40,11 @@ Conversation isolation is based on:
 - `.env.example` - environment variable template
 
 ## Prerequisites
-- Node.js 18 or later
+- Node.js 20 or later
 - A Slack workspace where you can create and install apps
 - An OpenAI API key
+- A running ClickHouse instance the MCP server can connect to
+- `uv` installed locally, or another command configured through `CLICKHOUSE_MCP_COMMAND`
 
 ## Slack App Setup
 1. Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps).
@@ -77,6 +81,20 @@ Then set the values:
 | `SQLITE_DB_PATH` | No | SQLite file path, defaults to `./data/bot.sqlite` |
 | `SLACK_SOCKET_MODE` | No | `true` or `false`, defaults to `true` |
 | `PORT` | No | App port, defaults to `3000` |
+| `CLICKHOUSE_MCP_COMMAND` | Yes | Command used to launch the local ClickHouse MCP server, defaults to `uv` |
+| `CLICKHOUSE_MCP_ARGS` | No | Arguments passed to the MCP server command |
+| `CLICKHOUSE_HOST` | Yes | Hostname of the ClickHouse instance the MCP server should connect to |
+| `CLICKHOUSE_PORT` | Yes | ClickHouse port, for example `8123` or `8443` |
+| `CLICKHOUSE_USER` | Yes | ClickHouse username |
+| `CLICKHOUSE_PASSWORD` | No | ClickHouse password; may be empty for passwordless instances |
+| `CLICKHOUSE_SECURE` | Yes | `true` for HTTPS/TLS connections, `false` for plain HTTP |
+| `CLICKHOUSE_VERIFY` | No | `true` or `false`, defaults to the same value as `CLICKHOUSE_SECURE` |
+| `CLICKHOUSE_DATABASE` | No | Default ClickHouse database |
+| `CLICKHOUSE_CONNECT_TIMEOUT` | No | ClickHouse connect timeout in seconds |
+| `CLICKHOUSE_SEND_RECEIVE_TIMEOUT` | No | ClickHouse query timeout in seconds |
+| `CLICKHOUSE_MCP_STARTUP_TIMEOUT_MS` | No | How long to wait for the MCP server to boot and expose tools |
+| `CLICKHOUSE_TOOL_TIMEOUT_MS` | No | Timeout for individual MCP tool calls |
+| `CLICKHOUSE_MCP_MAX_TEXT_CHARS` | No | Maximum size of tool output text forwarded back into the model |
 
 ## Install
 ```bash
@@ -99,7 +117,7 @@ npm start
 Expected startup log:
 
 ```text
-Slack bot is running on port 3000 (socketMode=true)
+Slack bot is running on port 3000 (socketMode=true, clickhouseMcpTools=...)
 ```
 
 ## Usage
@@ -134,6 +152,8 @@ Start a new conversation by posting a new top-level message and mentioning the b
 - Message history is ordered by insert order and converted into OpenAI chat messages.
 - The OpenAI request uses a system prompt that tells the assistant to stay clear, concise, and friendly.
 - Empty mentions such as `@bot` without a question receive a prompt asking the user to provide one.
+- ClickHouse tool calls are discovered at startup, filtered to read-oriented tools, and executed through a shared MCP client session.
+- Tool results are summarized before being passed back to the model so Slack replies stay concise.
 
 ## Database Behavior
 The app automatically creates the SQLite directory if it does not exist.
@@ -177,6 +197,17 @@ If you want to run with Slack Events API instead:
 - set `SLACK_SOCKET_MODE=false`
 - provide `SLACK_SIGNING_SECRET`
 - expose a public HTTP endpoint Slack can reach
+
+## ClickHouse MCP Setup
+This project starts the official ClickHouse MCP server locally as a subprocess using `stdio`. The bot does not run ClickHouse itself; instead, the MCP server connects to the ClickHouse instance you provide through environment variables.
+
+Typical local setup:
+
+1. Set the ClickHouse connection variables in `.env`.
+2. Ensure `uv` is available, or change `CLICKHOUSE_MCP_COMMAND` and `CLICKHOUSE_MCP_ARGS` to match your local setup.
+3. Start the bot with `npm run dev`.
+
+If the MCP server cannot start, the bot fails fast with a startup error rather than silently running without ClickHouse support.
 
 ## Current Scripts
 Defined in `package.json`:

@@ -8,6 +8,10 @@ fs.mkdirSync(path.dirname(absoluteDbPath), { recursive: true });
 
 const db = new Database(absoluteDbPath);
 
+/**
+ * Initializes SQLite schema for conversations and messages.
+ * @returns {void}
+ */
 function initDb() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS conversations (
@@ -39,6 +43,12 @@ function initDb() {
   `);
 }
 
+/**
+ * Looks up an existing conversation by channel and thread.
+ * @param {string} channelId - Slack channel identifier.
+ * @param {string} threadTs - Slack thread timestamp.
+ * @returns {Object|undefined} Matching conversation row, if found.
+ */
 function getConversation(channelId, threadTs) {
   return db
     .prepare(
@@ -47,6 +57,13 @@ function getConversation(channelId, threadTs) {
     .get(channelId, threadTs);
 }
 
+/**
+ * Creates a new conversation row and returns the inserted record.
+ * @param {string} channelId - Slack channel identifier.
+ * @param {string} threadTs - Slack thread timestamp.
+ * @param {string} createdBy - Slack user ID that started the conversation.
+ * @returns {Object} Newly created conversation row.
+ */
 function createConversation(channelId, threadTs, createdBy) {
   const result = db
     .prepare(
@@ -58,6 +75,15 @@ function createConversation(channelId, threadTs, createdBy) {
     .get(result.lastInsertRowid);
 }
 
+/**
+ * Appends a message row to a conversation.
+ * @param {number} conversationId - Conversation primary key.
+ * @param {string|null} slackUserId - Slack user ID for the message sender.
+ * @param {string} role - Message role (`user` or `assistant`).
+ * @param {string} text - Message text content.
+ * @param {string|null} ts - Original Slack message timestamp.
+ * @returns {void}
+ */
 function appendMessage(conversationId, slackUserId, role, text, ts) {
   db.prepare(
     `INSERT INTO messages (conversation_id, slack_user_id, role, text, ts)
@@ -65,6 +91,11 @@ function appendMessage(conversationId, slackUserId, role, text, ts) {
   ).run(conversationId, slackUserId, role, text, ts);
 }
 
+/**
+ * Lists messages for a conversation in chronological insertion order.
+ * @param {number} conversationId - Conversation primary key.
+ * @returns {Array<{role: string, text: string}>} Ordered conversation messages.
+ */
 function listMessages(conversationId) {
   return db
     .prepare(
@@ -73,6 +104,11 @@ function listMessages(conversationId) {
     .all(conversationId);
 }
 
+/**
+ * Marks a conversation as ended.
+ * @param {number} conversationId - Conversation primary key.
+ * @returns {void}
+ */
 function endConversation(conversationId) {
   db.prepare(
     `UPDATE conversations SET status = 'ended', ended_at = CURRENT_TIMESTAMP WHERE id = ?`

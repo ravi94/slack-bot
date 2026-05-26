@@ -15,6 +15,11 @@ const {
   toModelMessages,
 } = require("./conversation");
 const { generateReply } = require("./ai");
+const {
+  initializeMcpClient,
+  closeMcpClient,
+  getMcpStatus,
+} = require("./mcp/client");
 
 const socketMode = String(process.env.SLACK_SOCKET_MODE || "true") === "true";
 
@@ -40,10 +45,20 @@ const app = new App({
 
 initDb();
 
+/**
+ * Handles one Slack message turn within a thread-scoped conversation.
+ * @param {Object} params - Conversation turn context.
+ * @param {Object} params.event - Slack event payload.
+ * @param {Function} params.say - Slack responder function.
+ * @param {string} params.threadTs - Slack thread timestamp.
+ * @param {Object} params.logger - Slack logger instance.
+ * @returns {Promise<void>} Resolves after processing and responding.
+ */
 async function handleConversationTurn({ event, say, threadTs, logger }) {
   const channelId = event.channel;
   const userId = event.user;
 
+  // Step 1: Resolve or initialize the persisted conversation for this thread.
   let conversation = getConversation(channelId, threadTs);
   if (!conversation) {
     conversation = createConversation(channelId, threadTs, userId);
@@ -75,6 +90,7 @@ async function handleConversationTurn({ event, say, threadTs, logger }) {
 
   appendMessage(conversation.id, userId, "user", userText, event.ts);
 
+  // Step 2: Rebuild full thread history and send it to the model.
   const historyRows = listMessages(conversation.id);
   const modelHistory = toModelMessages(historyRows);
 
@@ -91,6 +107,14 @@ async function handleConversationTurn({ event, say, threadTs, logger }) {
   await say({ thread_ts: threadTs, text: assistantText });
 }
 
+/**
+ * Handles direct app mention events and routes them into conversation flow.
+ * @param {Object} args - Slack Bolt listener arguments.
+ * @param {Object} args.event - Mention event payload.
+ * @param {Function} args.say - Slack responder function.
+ * @param {Object} args.logger - Slack logger instance.
+ * @returns {Promise<void>} Resolves after handling the event.
+ */
 app.event("app_mention", async ({ event, say, logger }) => {
   try {
     if (event.bot_id || event.subtype) return;
@@ -109,6 +133,14 @@ app.event("app_mention", async ({ event, say, logger }) => {
   }
 });
 
+/**
+ * Handles thread replies only when they belong to an active conversation.
+ * @param {Object} args - Slack Bolt listener arguments.
+ * @param {Object} args.message - Message event payload.
+ * @param {Function} args.say - Slack responder function.
+ * @param {Object} args.logger - Slack logger instance.
+ * @returns {Promise<void>} Resolves after handling the thread reply.
+ */
 app.message(async ({ message, say, logger }) => {
   try {
     const event = message;
@@ -133,8 +165,54 @@ app.message(async ({ message, say, logger }) => {
   }
 });
 
-(async () => {
+async function shutdown(signal) {
+  // Step 1: Close the shared ClickHouse MCP client before the process exits.
+  try {
+    await closeMcpClient();
+  } catch (error) {
+    console.warn("Failed to close ClickHouse MCP client cleanly", {
+      signal,
+      message: error?.message,
+    });
+  }
+}
+
+process.once("SIGINT", async () => {
+  // Step 2: Ensure cleanup runs on Ctrl+C.
+  await shutdown("SIGINT");
+  process.exit(0);
+});
+
+process.once("SIGTERM", async () => {
+  // Step 3: Ensure cleanup runs on termination signals from the runtime.
+  await shutdown("SIGTERM");
+  process.exit(0);
+});
+
+/**
+ * Starts the Slack app server.
+ * @returns {Promise<void>} Resolves when the app has started successfully.
+ */
+async function main() {
   const port = Number(process.env.PORT || 3000);
+
+  // Step 1: Start the local MCP server and fail fast if ClickHouse is unreachable.
+  await initializeMcpClient();
+
+  // Step 2: Bring up the Slack app only after tool discovery succeeds.
   await app.start(port);
-  console.log(`Slack bot is running on port ${port} (socketMode=${socketMode})`);
-})();
+  const mcpStatus = getMcpStatus();
+  console.log(
+    `Slack bot is running on port ${port} (socketMode=${socketMode}, clickhouseMcpTools=${mcpStatus.toolCount})`
+  );
+}
+
+main().catch(async (error) => {
+  // Step 3: Surface startup failures clearly and shut down any partial MCP state.
+  console.error("Failed to start Slack bot", {
+    message: error?.message,
+    stack: error?.stack,
+  });
+  await shutdown("startup-failure");
+  process.exit(1);
+});
