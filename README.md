@@ -9,7 +9,7 @@ Slack bot built with Node.js, Slack Bolt, OpenAI, SQLite, and a locally hosted C
 - Persists conversations and messages in SQLite so context survives restarts.
 - Ignores bot-generated events to avoid reply loops.
 - Blocks further continuation after a thread has been ended.
-- Starts the official ClickHouse MCP server locally over `stdio` and exposes only safe read-oriented tools to the model.
+- Starts the official ClickHouse MCP server locally over `stdio` and uses it behind one purpose-built goal-target tool exposed to the model.
 
 ## How Conversation Flow Works
 1. A user mentions the bot in a channel message.
@@ -95,6 +95,8 @@ Then set the values:
 | `CLICKHOUSE_MCP_STARTUP_TIMEOUT_MS` | No | How long to wait for the MCP server to boot and expose tools |
 | `CLICKHOUSE_TOOL_TIMEOUT_MS` | No | Timeout for individual MCP tool calls |
 | `CLICKHOUSE_MCP_MAX_TEXT_CHARS` | No | Maximum size of tool output text forwarded back into the model |
+| `UV_CACHE_DIR` | No | Writable cache directory for `uv`, defaults to `./.cache/uv` |
+| `UV_PYTHON_INSTALL_DIR` | No | Writable directory for uv-managed Python runtimes, defaults to `./.local/share/uv/python` |
 
 ## Install
 ```bash
@@ -152,8 +154,9 @@ Start a new conversation by posting a new top-level message and mentioning the b
 - Message history is ordered by insert order and converted into OpenAI chat messages.
 - The OpenAI request uses a system prompt that tells the assistant to stay clear, concise, and friendly.
 - Empty mentions such as `@bot` without a question receive a prompt asking the user to provide one.
-- ClickHouse tool calls are discovered at startup, filtered to read-oriented tools, and executed through a shared MCP client session.
-- Tool results are summarized before being passed back to the model so Slack replies stay concise.
+- The model only sees one tool, `check_goal_target_assignment`.
+- That tool builds a fixed `SELECT target FROM vymo_spm.goal_instances FINAL ...` query and routes it through the shared ClickHouse MCP client session.
+- The final Slack answer is constrained to either `goal has the target value <value>` or `target is not uploaded for the user for this goal`.
 
 ## Database Behavior
 The app automatically creates the SQLite directory if it does not exist.

@@ -16,10 +16,10 @@ const {
 } = require("./conversation");
 const { generateReply } = require("./ai");
 const {
-  initializeMcpClient,
-  closeMcpClient,
-  getMcpStatus,
-} = require("./mcp/client");
+  initializeTooling,
+  closeTooling,
+  getToolStatus,
+} = require("./tools/goalTarget");
 
 const socketMode = String(process.env.SLACK_SOCKET_MODE || "true") === "true";
 
@@ -166,11 +166,11 @@ app.message(async ({ message, say, logger }) => {
 });
 
 async function shutdown(signal) {
-  // Step 1: Close the shared ClickHouse MCP client before the process exits.
+  // Step 1: Close shared tool resources before the process exits.
   try {
-    await closeMcpClient();
+    await closeTooling();
   } catch (error) {
-    console.warn("Failed to close ClickHouse MCP client cleanly", {
+    console.warn("Failed to close goal-target tooling cleanly", {
       signal,
       message: error?.message,
     });
@@ -196,19 +196,19 @@ process.once("SIGTERM", async () => {
 async function main() {
   const port = Number(process.env.PORT || 3000);
 
-  // Step 1: Start the local MCP server and fail fast if ClickHouse is unreachable.
-  await initializeMcpClient();
+  // Step 1: Start the local MCP server and resolve the backing query tool up front.
+  await initializeTooling();
 
   // Step 2: Bring up the Slack app only after tool discovery succeeds.
   await app.start(port);
-  const mcpStatus = getMcpStatus();
+  const toolStatus = getToolStatus();
   console.log(
-    `Slack bot is running on port ${port} (socketMode=${socketMode}, clickhouseMcpTools=${mcpStatus.toolCount})`
+    `Slack bot is running on port ${port} (socketMode=${socketMode}, tools=${toolStatus.toolCount}, backingTool=${toolStatus.backingTool || "unresolved"})`
   );
 }
 
 main().catch(async (error) => {
-  // Step 3: Surface startup failures clearly and shut down any partial MCP state.
+  // Step 3: Surface startup failures clearly and shut down any partial tool state.
   console.error("Failed to start Slack bot", {
     message: error?.message,
     stack: error?.stack,

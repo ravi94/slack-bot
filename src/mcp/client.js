@@ -1,3 +1,5 @@
+const path = require("node:path");
+
 const DEFAULT_SERVER_COMMAND = "uv";
 const DEFAULT_SERVER_ARGS = [
   "run",
@@ -208,6 +210,14 @@ function readConfig() {
     "stdio"
   );
   const cwd = getOptionalEnvValue("CLICKHOUSE_MCP_CWD", process.cwd());
+  const uvCacheDir = getOptionalEnvValue(
+    "UV_CACHE_DIR",
+    path.resolve(cwd, ".cache", "uv")
+  );
+  const uvPythonInstallDir = getOptionalEnvValue(
+    "UV_PYTHON_INSTALL_DIR",
+    path.resolve(cwd, ".local", "share", "uv", "python")
+  );
 
   return {
     command,
@@ -227,6 +237,8 @@ function readConfig() {
       CLICKHOUSE_SEND_RECEIVE_TIMEOUT: sendReceiveTimeout,
       CLICKHOUSE_DATABASE: database,
       CLICKHOUSE_MCP_SERVER_TRANSPORT: clickhouseMcpTransport,
+      UV_CACHE_DIR: uvCacheDir,
+      UV_PYTHON_INSTALL_DIR: uvPythonInstallDir,
     },
   };
 }

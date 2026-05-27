@@ -1,5 +1,5 @@
 const OpenAI = require("openai");
-const { listModelTools, executeModelToolCall } = require("./mcp/client");
+const { listModelTools, executeModelToolCall } = require("./tools/goalTarget");
 
 const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
 const maxToolRounds = Number(process.env.OPENAI_MAX_TOOL_ROUNDS || 6);
@@ -9,9 +9,7 @@ const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const SYSTEM_INSTRUCTIONS = [
   "You are a helpful Slack assistant.",
   "Keep answers clear, concise, and friendly.",
-  "Use tools when they are needed to answer with real external data.",
   "Do not claim you queried a tool unless a tool call succeeded.",
-  "When tool results are large, summarize the important information for Slack.",
 ].join(" ");
 
 /**
