@@ -19,7 +19,7 @@ const {
   initializeTooling,
   closeTooling,
   getToolStatus,
-} = require("./tools/goalTarget");
+} = require("./tools");
 
 const socketMode = String(process.env.SLACK_SOCKET_MODE || "true") === "true";
 

@@ -1,5 +1,5 @@
 const OpenAI = require("openai");
-const { listModelTools, executeModelToolCall } = require("./tools/goalTarget");
+const { listModelTools, executeModelToolCall } = require("./tools");
 
 const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
 const maxToolRounds = Number(process.env.OPENAI_MAX_TOOL_ROUNDS || 6);

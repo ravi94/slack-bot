@@ -10,6 +10,7 @@ Slack bot built with Node.js, Slack Bolt, OpenAI, SQLite, and a locally hosted C
 - Ignores bot-generated events to avoid reply loops.
 - Blocks further continuation after a thread has been ended.
 - Starts the official ClickHouse MCP server locally over `stdio` and uses it behind one purpose-built goal-target tool exposed to the model.
+- Exposes a goals-service tool that fetches all goal definitions for a client by `clientId`.
 
 ## How Conversation Flow Works
 1. A user mentions the bot in a channel message.
@@ -78,6 +79,7 @@ Then set the values:
 | `SLACK_SIGNING_SECRET` | Yes for Events API mode | Slack signing secret for HTTP event verification |
 | `OPENAI_API_KEY` | Yes | OpenAI API key |
 | `OPENAI_MODEL` | No | OpenAI model name, defaults to `gpt-4.1-mini` |
+| `GOALS_SERVICE_BASE_URL` | No | Base URL for the goals service, defaults to `http://localhost:4568` |
 | `SQLITE_DB_PATH` | No | SQLite file path, defaults to `./data/bot.sqlite` |
 | `SLACK_SOCKET_MODE` | No | `true` or `false`, defaults to `true` |
 | `PORT` | No | App port, defaults to `3000` |
@@ -154,9 +156,9 @@ Start a new conversation by posting a new top-level message and mentioning the b
 - Message history is ordered by insert order and converted into OpenAI chat messages.
 - The OpenAI request uses a system prompt that tells the assistant to stay clear, concise, and friendly.
 - Empty mentions such as `@bot` without a question receive a prompt asking the user to provide one.
-- The model only sees one tool, `check_goal_target_assignment`.
-- That tool builds a fixed `SELECT target FROM vymo_spm.goal_instances FINAL ...` query and routes it through the shared ClickHouse MCP client session.
-- The final Slack answer is constrained to either `goal has the target value <value>` or `target is not uploaded for the user for this goal`.
+- The model sees two dedicated tools: `check_goal_target_assignment` and `get_goal_definitions`.
+- `check_goal_target_assignment` builds a fixed `SELECT target FROM vymo_spm.goal_instances FINAL ...` query and routes it through the shared ClickHouse MCP client session.
+- `get_goal_definitions` calls `${GOALS_SERVICE_BASE_URL}/goals/v1/clients/<clientId>/goaldefinitions/all` and returns the full goal-definition payload for that client.
 
 ## Database Behavior
 The app automatically creates the SQLite directory if it does not exist.
